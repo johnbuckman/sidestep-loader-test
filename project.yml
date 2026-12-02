@@ -6,7 +6,8 @@ options:
     iOS: "15.0"
 packages:
   SideStepPayloadKit:
-    path: .
+    url: https://github.com/johnbuckman/SideStepPayloadKit
+    from: 1.0.0
 targets:
   LoaderTest:
     type: application

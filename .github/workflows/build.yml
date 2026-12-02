@@ -50,14 +50,17 @@ jobs:
         env:
           PAYLOAD_SIGNING_KEY: ${{ secrets.PAYLOAD_SIGNING_KEY }}
         run: |
-          swift build -c release --product payload-sign
-          .build/release/payload-sign manifest payload.dylib "${{ steps.v.outputs.version }}" \
+          # payload-sign comes with SideStepPayloadKit, which xcodebuild already checked out.
+          KIT=build/SourcePackages/checkouts/SideStepPayloadKit
+          swift build -c release --package-path "$KIT" --product payload-sign
+          SIGN="$KIT/.build/release/payload-sign"
+          "$SIGN" manifest payload.dylib "${{ steps.v.outputs.version }}" \
             "${{ steps.v.outputs.number }}" \
             "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/payload.dylib" 1 > payload.json
           cat payload.json
           PUB=$(/usr/libexec/PlistBuddy -c "Print :SideStepPayload:publicKey" \
             build/Build/Products/Release-iphoneos/LoaderTest.app/Info.plist)
-          .build/release/payload-sign verify payload.json "$PUB" payload.dylib
+          "$SIGN" verify payload.json "$PUB" payload.dylib
 
       - uses: actions/upload-artifact@v4
         with:
