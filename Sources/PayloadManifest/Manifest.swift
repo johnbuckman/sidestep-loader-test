@@ -38,18 +38,31 @@ public struct PayloadManifest: Codable, Equatable, Sendable {
 public struct PayloadConfig: Sendable {
     public var manifestURL: URL
     public var publicKey: Curve25519.Signing.PublicKey
+    /// The payload shipped inside the app: Frameworks/<bundled>.framework, embedded but not
+    /// linked. SideStep signs it with the rest of the app at install, so it works offline
+    /// from the first launch. Whichever is newer, it or the downloaded one, is loaded.
+    public var bundled: String?
+    public var bundledBuild: Int
+    public var bundledVersion: String
 
-    public init(manifestURL: URL, publicKey: Curve25519.Signing.PublicKey) {
+    public init(manifestURL: URL, publicKey: Curve25519.Signing.PublicKey,
+                bundled: String? = nil, bundledBuild: Int = 0, bundledVersion: String = "") {
         self.manifestURL = manifestURL; self.publicKey = publicKey
+        self.bundled = bundled; self.bundledBuild = bundledBuild; self.bundledVersion = bundledVersion
     }
 
-    /// Reads `SideStepPayload` = { manifest: URL, publicKey: base64 of 32 raw bytes }.
+    /// Reads `SideStepPayload` = { manifest: URL, publicKey: base64 of 32 raw bytes,
+    /// and optionally bundled: framework name, bundledBuild: Int, bundledVersion: String }.
     public init?(infoDictionary: [String: Any]?) {
         guard let d = infoDictionary?["SideStepPayload"] as? [String: Any],
               let m = (d["manifest"] as? String).flatMap(URL.init(string:)),
               let k = (d["publicKey"] as? String).flatMap({ Data(base64Encoded: $0) }),
               let key = try? Curve25519.Signing.PublicKey(rawRepresentation: k) else { return nil }
-        self.init(manifestURL: m, publicKey: key)
+        // Build settings arrive as strings when substituted into Info.plist.
+        let build = (d["bundledBuild"] as? Int) ?? Int((d["bundledBuild"] as? String) ?? "") ?? 0
+        let name = (d["bundled"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        self.init(manifestURL: m, publicKey: key, bundled: name, bundledBuild: build,
+                  bundledVersion: (d["bundledVersion"] as? String) ?? "")
     }
 }
 

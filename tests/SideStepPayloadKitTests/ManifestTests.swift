@@ -50,5 +50,22 @@ final class ManifestTests: XCTestCase {
         XCTAssertEqual(cfg?.publicKey.rawRepresentation, author.publicKey.rawRepresentation)
         XCTAssertNil(PayloadConfig(infoDictionary: ["SideStepPayload": ["manifest": "https://x", "publicKey": "short"]]))
         XCTAssertNil(PayloadConfig(infoDictionary: [:]))
+        XCTAssertNil(cfg?.bundled)
+        XCTAssertEqual(cfg?.bundledBuild, 0)
+    }
+
+    func testBundledPayloadFromInfoPlist() {
+        let pub = author.publicKey.rawRepresentation.base64EncodedString()
+        // Xcode substitutes build settings as strings.
+        let cfg = PayloadConfig(infoDictionary: ["SideStepPayload": [
+            "manifest": "https://example.com/payload.json", "publicKey": pub,
+            "bundled": "AppPayload", "bundledBuild": "42", "bundledVersion": "v1.2"]])
+        XCTAssertEqual(cfg?.bundled, "AppPayload")
+        XCTAssertEqual(cfg?.bundledBuild, 42)
+        XCTAssertEqual(cfg?.bundledVersion, "v1.2")
+        let empty = PayloadConfig(infoDictionary: ["SideStepPayload": [
+            "manifest": "https://example.com/payload.json", "publicKey": pub, "bundled": "", "bundledBuild": 7]])
+        XCTAssertNil(empty?.bundled)
+        XCTAssertEqual(empty?.bundledBuild, 7)
     }
 }

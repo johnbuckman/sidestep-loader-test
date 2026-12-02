@@ -81,8 +81,9 @@ public final class PayloadUpdater {
 
     // MARK: launch
 
-    /// Applies the crash guard, then loads the current payload. Returns nil if there's none,
-    /// or it couldn't be loaded (the app then runs its built-in UI).
+    /// Applies the crash guard, then loads the newest good payload: the downloaded one, or the
+    /// one bundled in the app if that's newer (e.g. SideStep just installed a newer build of
+    /// the app). Returns nil if there's none, or it couldn't be loaded.
     @discardableResult
     public func loadCurrent() -> LoadedPayload? {
         if let loaded { return loaded }
@@ -94,36 +95,54 @@ public final class PayloadUpdater {
             st.loading = nil
             writeState(st)
         }
-        guard var cur = st.current else { return nil }
 
-        // Load the copy signed earlier. If that fails (e.g. SideStep renewed the certificate
-        // and the profile no longer lists the old one), sign the verified original again.
-        if let s = cur.signedFile, fm.fileExists(atPath: dir.appendingPathComponent(s).path),
-           let p = open(cur, signedFile: s, state: &st) {
-            return p
+        if var cur = st.current, cur.build > config.bundledBuild {
+            // Load the copy signed earlier. If that fails (e.g. SideStep renewed the certificate
+            // and the profile no longer lists the old one), sign the verified original again.
+            if let s = cur.signedFile, fm.fileExists(atPath: dir.appendingPathComponent(s).path),
+               let p = open(path: dir.appendingPathComponent(s).path, version: cur.version, build: cur.build, state: &st) {
+                return p
+            }
+            do {
+                let s = try sign(dir.appendingPathComponent(cur.unsignedFile))
+                cur.signedFile = s.lastPathComponent
+                st.current = cur
+                writeState(st)
+                if let p = open(path: s.path, version: cur.version, build: cur.build, state: &st) { return p }
+            } catch {
+                log("❌ \(error.localizedDescription)")
+            }
+            log("Falling back to the payload bundled in the app")
         }
-        do {
-            let s = try sign(dir.appendingPathComponent(cur.unsignedFile))
-            cur.signedFile = s.lastPathComponent
-            st.current = cur
-            writeState(st)
-            return open(cur, signedFile: cur.signedFile!, state: &st)
-        } catch {
-            log("❌ \(error.localizedDescription)")
-            return nil
-        }
+        return loadBundled(state: &st)
     }
 
-    private func open(_ p: Installed, signedFile: String, state st: inout State) -> LoadedPayload? {
-        st.loading = p.build; writeState(st)            // crash marker
-        defer { st.loading = nil; writeState(st) }
-        let path = dir.appendingPathComponent(signedFile).path
+    /// Frameworks/<bundled>.framework/<bundled>, signed by SideStep with the app.
+    private func loadBundled(state st: inout State) -> LoadedPayload? {
+        guard let name = config.bundled, let fw = bundle.privateFrameworksPath else { return nil }
+        let path = (fw as NSString).appendingPathComponent("\(name).framework/\(name)")
+        guard fm.fileExists(atPath: path) else { log("❌ No bundled payload at Frameworks/\(name).framework"); return nil }
+        let v = config.bundledVersion.isEmpty ? "bundled" : config.bundledVersion
+        // No crash marker: there's nothing older to fall back to.
+        return open(path: path, version: v, build: config.bundledBuild, state: &st, guardCrash: false)
+    }
+
+    private func open(path: String, version: String, build: Int, state st: inout State, guardCrash: Bool = true) -> LoadedPayload? {
+        if guardCrash { st.loading = build; writeState(st) }      // crash marker
+        defer { if guardCrash { st.loading = nil; writeState(st) } }
         guard let h = dlopen(path, RTLD_NOW) else {
             log("❌ " + PayloadError.refused(dlerror().map { String(cString: $0) } ?? "unknown").localizedDescription)
             return nil
         }
-        let lp = LoadedPayload(version: p.version, build: p.build, handle: h)
-        log("✅ Loaded payload \(p.version) (build \(p.build))" + (lp.describe.map { ": \($0)" } ?? ""))
+        let lp = LoadedPayload(version: version, build: build, handle: h)
+        // Optional `void sidestep_payload_did_launch(void)`: the payload's chance to do what
+        // must happen during app launch (register background tasks, notification delegates…).
+        // Inside the crash guard, so a payload that dies here is skipped next time.
+        if let s = lp.symbol("sidestep_payload_did_launch") {
+            typealias F = @convention(c) () -> Void
+            unsafeBitCast(s, to: F.self)()
+        }
+        log("✅ Loaded payload \(version) (build \(build)\(guardCrash ? "" : ", bundled"))" + (lp.describe.map { ": \($0)" } ?? ""))
         loaded = lp
         return lp
     }
@@ -134,6 +153,12 @@ public final class PayloadUpdater {
     /// it as current. Returns its manifest, or nil if there was nothing new.
     @discardableResult
     public func update() async throws -> PayloadManifest? {
+        // Without SideStep's key there's no way to sign a download (App Store, TestFlight or
+        // Xcode installs), so don't fetch anything: the bundled payload is what runs.
+        guard SigningKey.current(bundle: bundle) != nil else {
+            log("No SideStep signing key: using the payload bundled in the app")
+            return nil
+        }
         log("Checking \(config.manifestURL.absoluteString)")
         let mData = try await fetch(config.manifestURL)
         let m: PayloadManifest
@@ -148,8 +173,9 @@ public final class PayloadUpdater {
             return nil
         }
         if st.bad.contains(m.build) { log("Build \(m.build) crashed before: skipping"); return nil }
-        if let cur = st.current, m.build <= cur.build {
-            log(m.build == cur.build ? "Already up to date (\(cur.version))" : "Ignoring older build \(m.build)")
+        let have = max(st.current?.build ?? 0, config.bundledBuild)
+        if m.build <= have {
+            log(m.build == have ? "Already up to date (build \(have))" : "Ignoring older build \(m.build)")
             return nil
         }
 

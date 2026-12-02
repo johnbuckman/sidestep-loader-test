@@ -17,6 +17,11 @@ targets:
     dependencies:
       - package: SideStepPayloadKit
         product: SideStepPayloadKit
+      # The payload ships inside the app (works offline from the first launch) but isn't
+      # linked: SideStepPayloadKit dlopens it, or a newer downloaded build instead.
+      - target: AppPayload
+        embed: true
+        link: false
     info:
       path: Shell/Info.plist
       properties:
@@ -36,6 +41,9 @@ targets:
         SideStepPayload:
           manifest: $(PAYLOAD_MANIFEST)
           publicKey: $(PAYLOAD_PUBLIC_KEY)
+          bundled: AppPayload
+          bundledBuild: $(CURRENT_PROJECT_VERSION)
+          bundledVersion: $(MARKETING_VERSION)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.sidestep.loadertest
@@ -47,6 +55,23 @@ targets:
         PAYLOAD_PUBLIC_KEY: 3zMV19wglFL+fZIDLaos1K+KE6CMX+C2EBXDyJwPAJs=
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
+
+  # The app's updatable code. Its binary is also published as payload.dylib.
+  AppPayload:
+    type: framework
+    platform: iOS
+    sources:
+      - path: Payload
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.sidestep.loadertest.payload
+        GENERATE_INFOPLIST_FILE: YES
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        GCC_PREPROCESSOR_DEFINITIONS: 'PAYLOAD_VERSION=\"$(MARKETING_VERSION)\"'
         CODE_SIGNING_ALLOWED: NO
         CODE_SIGNING_REQUIRED: NO
         CODE_SIGN_IDENTITY: ""
