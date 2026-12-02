@@ -8,3 +8,5 @@ ipa/
 *.der
 *.p12
 *.mobileprovision
+.build/
+.swiftpm/

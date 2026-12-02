@@ -5,9 +5,8 @@ options:
   deploymentTarget:
     iOS: "15.0"
 packages:
-  OpenSSL:
-    url: https://github.com/krzyzanowskim/OpenSSL
-    exactVersion: 3.6.2000
+  SideStepPayloadKit:
+    path: .
 targets:
   LoaderTest:
     type: application
@@ -15,11 +14,9 @@ targets:
     scheme: {}
     sources:
       - path: Shell
-      - path: Vendor/zsign
-        excludes:
-          - LICENSE
     dependencies:
-      - package: OpenSSL
+      - package: SideStepPayloadKit
+        product: SideStepPayloadKit
     info:
       path: Shell/Info.plist
       properties:
@@ -36,22 +33,20 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        PayloadURL: $(PAYLOAD_URL)
+        SideStepPayload:
+          manifest: $(PAYLOAD_MANIFEST)
+          publicKey: $(PAYLOAD_PUBLIC_KEY)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.sidestep.loadertest
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"
-        PAYLOAD_URL: ""
+        # Where the latest payload.json is, and the author's Ed25519 public key
+        # (`swift run payload-sign keygen`; the private key is the PAYLOAD_SIGNING_KEY secret).
+        PAYLOAD_MANIFEST: https://github.com/johnbuckman/sidestep-loader-test/releases/latest/download/payload.json
+        PAYLOAD_PUBLIC_KEY: 3zMV19wglFL+fZIDLaos1K+KE6CMX+C2EBXDyJwPAJs=
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
-        SWIFT_OBJC_BRIDGING_HEADER: Shell/LoaderTest-Bridging-Header.h
-        HEADER_SEARCH_PATHS:
-          - $(SRCROOT)/Vendor/zsign
-          - $(SRCROOT)/Vendor/zsign/common
-          - $(SRCROOT)/Shell/Signer
-        CLANG_CXX_LANGUAGE_STANDARD: c++17
-        GCC_WARN_INHIBIT_ALL_WARNINGS: YES
         CODE_SIGNING_ALLOWED: NO
         CODE_SIGNING_REQUIRED: NO
         CODE_SIGN_IDENTITY: ""

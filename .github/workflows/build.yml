@@ -1,8 +1,10 @@
 name: Build
 
-# Push a tag like v1 to publish a release with LoaderTest.ipa (install it once with
-# SideStep) and payload.dylib (what the app downloads, signs and loads).
-# Push v2 later to check the app picks up the new payload without reinstalling.
+# Push a tag like v3 to publish a release with LoaderTest.ipa (install it once with
+# SideStep), payload.dylib (what the app downloads, signs on the phone and loads) and
+# payload.json (its manifest, signed with the author's Ed25519 key: the PAYLOAD_SIGNING_KEY
+# secret). The app reads releases/latest/download/payload.json, so a new tag reaches
+# installed apps without reinstalling them.
 on:
   push:
     tags: ["v*"]
@@ -42,12 +44,26 @@ jobs:
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
             MARKETING_VERSION="${{ steps.v.outputs.version }}" \
             CURRENT_PROJECT_VERSION="${{ steps.v.outputs.number }}" \
-            PAYLOAD_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/payload.dylib" \
+            PAYLOAD_MANIFEST="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/payload.json" \
             CODE_SIGNING_ALLOWED=NO build | tail -30
           mkdir -p ipa/Payload
           cp -R build/Build/Products/Release-iphoneos/LoaderTest.app ipa/Payload/
           (cd ipa && zip -qry ../LoaderTest.ipa Payload)
           ls -la LoaderTest.ipa
+
+      - name: Sign the payload manifest
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          PAYLOAD_SIGNING_KEY: ${{ secrets.PAYLOAD_SIGNING_KEY }}
+        run: |
+          swift build -c release --product payload-sign
+          .build/release/payload-sign manifest payload.dylib "${{ steps.v.outputs.version }}" \
+            "${{ steps.v.outputs.number }}" \
+            "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/payload.dylib" 1 > payload.json
+          cat payload.json
+          PUB=$(/usr/libexec/PlistBuddy -c "Print :SideStepPayload:publicKey" \
+            build/Build/Products/Release-iphoneos/LoaderTest.app/Info.plist)
+          .build/release/payload-sign verify payload.json "$PUB" payload.dylib
 
       - uses: actions/upload-artifact@v4
         with:
@@ -61,6 +77,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" LoaderTest.ipa payload.dylib \
+          gh release create "$GITHUB_REF_NAME" LoaderTest.ipa payload.dylib payload.json \
             --title "Loader Test $GITHUB_REF_NAME" \
-            --notes "Install LoaderTest.ipa once with SideStep. The app downloads payload.dylib from the latest release, signs it on the phone and loads it."
+            --notes "Install LoaderTest.ipa once with SideStep. The app reads payload.json from the latest release, checks its signature, downloads payload.dylib, signs it on the phone and loads it."

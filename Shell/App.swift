@@ -1,5 +1,5 @@
 import SwiftUI
-import UniformTypeIdentifiers
+import SideStepPayloadKit
 
 @main
 struct LoaderTestApp: App {
@@ -11,42 +11,22 @@ struct LoaderTestApp: App {
 
 struct ContentView: View {
     @EnvironmentObject var loader: Loader
-    @State private var importing = false
-    @State private var password = ""
     @State private var showPayload = false
 
     var body: some View {
         NavigationView {
             List {
                 Section {
-                    Text("Downloads a dylib, signs it on this phone with your Apple ID's key, and loads it with dlopen. Then it tries an unsigned copy, which iOS should refuse.")
+                    Text("This app's screen comes from native code downloaded from GitHub, checked against its author's signature, and signed on this phone with your own key.")
                         .font(.footnote).foregroundColor(.secondary)
                 }
-                Section(header: Text("1. Signing key")) {
-                    Text(loader.keySummary)
-                    SecureField("Password (only for a .p12)", text: $password)
-                        .textContentType(.password)
-                    Button("Import key file…") { importing = true }
-                    Text("On your Mac: ~/Library/Application Support/SideStep/cert-<your Apple ID>.json. AirDrop it to this phone, save it to Files, then import it here.")
-                        .font(.footnote).foregroundColor(.secondary)
-                    if loader.keySummary.hasPrefix("Signing key imported") {
-                        Button("Forget key", role: .destructive) { loader.forgetKey() }
+                Section(header: Text("Payload")) {
+                    Text(loader.status)
+                    if loader.payload != nil {
+                        Button("Show the payload's screen") { showPayload = true }.font(.headline)
                     }
-                }
-                Section(header: Text("2. Payload")) {
-                    TextField("https://…/payload.dylib", text: $loader.payloadURL)
-                        .keyboardType(.URL).autocapitalization(.none).disableAutocorrection(true)
-                        .font(.footnote)
-                }
-                Section(header: Text("3. Test")) {
-                    Button("Run the whole test") { Task { await loader.runAll() } }
-                        .font(.headline).disabled(loader.busy)
-                    Button("Download only") { Task { _ = await loader.download() } }.disabled(loader.busy)
-                    Button("Sign on phone + load") { _ = loader.signAndLoad() }.disabled(loader.busy)
-                    Button("Load unsigned copy (control)") { loader.loadUnsigned() }.disabled(loader.busy)
-                    if loader.loadedHello != nil {
-                        Button("Show the payload's screen") { showPayload = true }
-                    }
+                    Button("Check for an update") { Task { await loader.checkForUpdate() } }.disabled(loader.busy)
+                    Button("Forget payloads", role: .destructive) { loader.reset() }
                 }
                 Section(header: HStack {
                     Text("Log")
@@ -62,23 +42,17 @@ struct ContentView: View {
             .navigationTitle("Loader Test")
         }
         .navigationViewStyle(.stack)
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { result in
-            switch result {
-            case .success(let url): loader.importKey(from: url, password: password)
-            case .failure(let e): loader.log("❌ Import cancelled: \(e.localizedDescription)")
-            }
-        }
-        .sheet(isPresented: $showPayload) { PayloadScreen().environmentObject(loader) }
+        .sheet(isPresented: $showPayload) { PayloadScreen(payload: loader.payload) }
     }
 }
 
 /// Hosts the UIViewController that the downloaded code builds.
 struct PayloadScreen: UIViewControllerRepresentable {
-    @EnvironmentObject var loader: Loader
+    let payload: LoadedPayload?
     func makeUIViewController(context: Context) -> UIViewController {
-        if let vc = loader.payloadViewController() { return vc }
+        if let vc = payload?.rootViewController() { return vc }
         let vc = UIViewController()
-        let l = UILabel(); l.text = "The payload has no screen function"; l.textAlignment = .center
+        let l = UILabel(); l.text = "The payload has no screen"; l.textAlignment = .center
         vc.view = l
         return vc
     }
