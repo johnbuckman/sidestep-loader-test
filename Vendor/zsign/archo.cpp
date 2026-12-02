@@ -339,7 +339,11 @@ bool ZArchO::BuildCodeSignature(ZSignAsset* pSignAsset,
 
 	string strEmptyEntitlements = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict/>\n</plist>\n";
 	ZSign::SlotBuildRequirements(strBundleId, pSignAsset->m_strSubjectCN, strRequirementsSlot);
-	ZSign::SlotBuildEntitlements(IsExecute() ? pSignAsset->m_strEntitleData : strEmptyEntitlements, strEntitlementsSlot);
+	// SideStep loader: no entitlements blob at all on non-main binaries. iOS 27 AMFI refuses a
+	// dylib loaded from the data container if it carries one, even an empty <dict/>:
+	// "constraint violation ... has entitlements but is not a main binary".
+	(void)strEmptyEntitlements;
+	ZSign::SlotBuildEntitlements(IsExecute() ? pSignAsset->m_strEntitleData : string(), strEntitlementsSlot);
 	ZSign::SlotBuildDerEntitlements(IsExecute() ? pSignAsset->m_strEntitleData : "", strDerEntitlementsSlot);
 
 	string strRequirementsSlotSHA1;

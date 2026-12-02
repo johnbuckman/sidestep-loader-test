@@ -159,7 +159,16 @@ final class Loader: ObservableObject {
         if !zlog.isEmpty { zlog.split(separator: "\n").forEach { log("  zsign: \($0)") } }
         guard rc == 0 else { log("❌ Signing failed (code \(rc))"); return false }
         log(String(format: "✅ Signed in %.2fs", Date().timeIntervalSince(started)))
-        return load(target, label: "signed")
+        // zsign writes the signature through a shared mmap of `target`. Loading that same file
+        // got the app killed with CODESIGNING "Invalid Page" although every page hash on disk is
+        // right, so hand dyld a fresh file (new vnode, no cached pages) with the same bytes.
+        let fresh = workDir.appendingPathComponent("final-\(UUID().uuidString.prefix(8)).dylib")
+        do {
+            let bytes = try Data(contentsOf: target, options: .uncached)
+            try bytes.write(to: fresh)
+            try? fm.removeItem(at: target)
+        } catch { log("❌ Could not copy the signed file: \(error.localizedDescription)"); return false }
+        return load(fresh, label: "signed")
     }
 
     /// Control: load the download as-is (it isn't signed by your certificate).
